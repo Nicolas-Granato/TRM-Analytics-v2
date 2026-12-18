@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import re
 import xml.etree.ElementTree as ET
 from typing import Optional
 
 from src.parsers.encoding.encoding_resolver import EncodingResolver
+
+logger = logging.getLogger(__name__)
 
 
 class XmlParser:
@@ -70,17 +73,22 @@ class XmlParser:
         try:
             root = EncodingResolver.parse_xml_root(xml_bytes)
             if root is None:
+                logger.debug("XML vazio ou sem raiz válida; ignorado.")
                 return
 
             ide_node = cls._find_node(root, "ide")
             if ide_node is None:
+                logger.debug("XML sem tag <ide>; ignorado.")
                 return
 
-            if cls.get_tag_text(ide_node, "tpNF") != cls.OPERATION_TYPE_OUTGOING:
+            tp_nf = cls.get_tag_text(ide_node, "tpNF")
+            if tp_nf != cls.OPERATION_TYPE_OUTGOING:
+                logger.debug("XML ignorado por tpNF=%s (esperado %s).", tp_nf, cls.OPERATION_TYPE_OUTGOING)
                 return
 
             emit_node = cls._find_node(root, "emit")
             if emit_node is None:
+                logger.debug("XML sem tag <emit>; ignorado.")
                 return
 
             cnpj_xml = re.sub(
@@ -95,10 +103,16 @@ class XmlParser:
                 cnpj_fiscal != "00000000000000"
                 and cnpj_xml[:8] != cnpj_fiscal[:8]
             ):
+                logger.debug(
+                    "XML ignorado por divergência de raiz CNPJ: xml=%s fiscal=%s",
+                    cnpj_xml[:8],
+                    cnpj_fiscal[:8],
+                )
                 return
 
             access_key = cls._extract_access_key(root)
             if len(access_key) != cls.ACCESS_KEY_LENGTH:
+                logger.debug("XML sem chave de acesso válida (44 dígitos); ignorado.")
                 return
 
             model = access_key[20:22]
@@ -117,6 +131,7 @@ class XmlParser:
                         f"{emission_date[0:2]}"
                     )
                 else:
+                    logger.debug("XML com data de emissão inválida (%s); ignorado.", emission_date)
                     return
 
             if model != "65":
@@ -124,6 +139,7 @@ class XmlParser:
                     series != cls.get_tag_text(ide_node, "serie").zfill(3)
                     or number != cls.get_tag_text(ide_node, "nNF").zfill(9)
                 ):
+                    logger.debug("XML com série/número divergente da chave %s; ignorado.", access_key)
                     return
 
             total_node = cls._find_node(root, "total")
@@ -144,5 +160,6 @@ class XmlParser:
                 )
             )
 
-        except (ET.ParseError, ValueError, TypeError, AttributeError):
+        except (ET.ParseError, ValueError, TypeError, AttributeError) as exc:
+            logger.warning("Falha ao parsear XML: %s", exc)
             return

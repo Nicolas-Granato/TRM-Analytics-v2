@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 class AuditPipelineService:
     CANCEL_EVENTS = {"canc"}
+    BOM_PREFIXES = (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")
 
     def __init__(
         self,
@@ -122,6 +123,8 @@ class AuditPipelineService:
             logger.warning("Falha ao extrair pacote '%s': %s", archive.path, exc)
             raise
 
+        xml_count_before = len(self._xml_batch)
+
         for entry in entries:
             internal_path = entry.internal_path.replace("\\", "/")
             filename_lower = internal_path.lower()
@@ -149,6 +152,13 @@ class AuditPipelineService:
             else:
                 logger.debug("Arquivo não-XML ignorado no pacote: %s", internal_path)
 
+        logger.info(
+            "Pacote '%s': %d entradas, +%d XMLs válidos no lote.",
+            archive.path,
+            len(entries),
+            len(self._xml_batch) - xml_count_before,
+        )
+
     def _parse_xml_archive(self, archive_bytes: bytes, archive_name: str) -> None:
         if not archive_bytes:
             return
@@ -172,46 +182,51 @@ class AuditPipelineService:
         self,
         fiscal_bytes: bytes | str,
         *,
-        prefer_latin1: bool = False,
+        prefer_latin1: bool = True,
     ) -> str:
         if isinstance(fiscal_bytes, str):
             return fiscal_bytes
         if not fiscal_bytes:
             return ""
 
-        if prefer_latin1 and not fiscal_bytes.startswith(
-            (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")
-        ):
+        if prefer_latin1 and not fiscal_bytes.startswith(self.BOM_PREFIXES):
             try:
                 return fiscal_bytes.decode("latin-1")
             except UnicodeDecodeError:
                 return fiscal_bytes.decode("cp1252", errors="replace")
 
         return EncodingResolver.decode_bytes(fiscal_bytes, fallback_encoding="latin-1")
-    
+
     def _parse_sped(self) -> None:
-        sped_text = self._decode_fiscal_bytes(self._fiscal_file_bytes)
+        sped_text = self._decode_fiscal_bytes(self._fiscal_file_bytes, prefer_latin1=True)
         SpedParser.parse_sped_content(sped_text, self._fiscal_batch)
         self._cnpj_issuer = SpedParser.get_cnpj()
         self._company_name = SpedParser.get_company_name()
 
         if self._fiscal_files_bytes_2:
-            sped_text_2 = self._decode_fiscal_bytes(self._fiscal_files_bytes_2)
+            sped_text_2 = self._decode_fiscal_bytes(self._fiscal_files_bytes_2, prefer_latin1=True)
             SpedParser.parse_sped_content(sped_text_2, self._fiscal_batch)
 
+        logger.info(
+            "SPED carregado: cnpj=%s empresa=%s registros=%d",
+            self._cnpj_issuer,
+            self._company_name,
+            len(self._fiscal_batch),
+        )
         self.ddl_scripts.append(CREATE_TEMP_TABLE_SPED)
 
     def _parse_sintegra(self) -> None:
-        sintegra_text = self._decode_fiscal_bytes(
-            self._fiscal_file_bytes,
-            prefer_latin1=True,
-        )
-        SintegraParser.company_name = None
-        SintegraParser.company_cnpj = None
+        sintegra_text = self._decode_fiscal_bytes(self._fiscal_file_bytes, prefer_latin1=True)
         SintegraParser.parse_sintegra(sintegra_text, self._fiscal_batch)
         self._cnpj_issuer = SintegraParser.get_cnpj()
         self._company_name = SintegraParser.get_company_name()
 
+        logger.info(
+            "Sintegra carregado: cnpj=%s empresa=%s registros=%d",
+            self._cnpj_issuer,
+            self._company_name,
+            len(self._fiscal_batch),
+        )
         self.ddl_scripts.append(CREATE_TEMP_TABLE_SINTEGRA)
 
     def run_audit(self) -> dict[str, Any]:
@@ -221,6 +236,13 @@ class AuditPipelineService:
             self._parse_sintegra()
 
         self._parse_xml()
+
+        logger.info(
+            "Resumo pré-DuckDB: xml_batch=%d fiscal_batch=%d cancelamentos=%d",
+            len(self._xml_batch),
+            len(self._fiscal_batch),
+            len(self._event_canc),
+        )
 
         with DuckDBSession(self.ddl_scripts) as db:
             if len(self._xml_batch):
