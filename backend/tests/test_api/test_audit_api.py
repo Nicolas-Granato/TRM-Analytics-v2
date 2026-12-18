@@ -34,7 +34,8 @@ class TestAuditPipelineServiceComplexity:
         mock_parse_xml.side_effect = parse_xml_side_effect
 
         service = AuditPipelineService(
-            zip_files=sample_zip_bytes,
+            archive_bytes=sample_zip_bytes,
+            archive_name="lote.zip",
             fiscal_file_bytes=b"content",
         )
 
@@ -45,7 +46,7 @@ class TestAuditPipelineServiceComplexity:
 
 
     @patch("src.services.audit.audit.DuckDBSession")
-    @patch.object(AuditPipelineService, "_parse_xml_zip")
+    @patch.object(AuditPipelineService, "_parse_xml")
     @patch.object(AuditPipelineService, "_parse_sped")
     def test_run_audit_sped_full_success(
         self, mock_parse_sped, mock_parse_xml, mock_duckdb_cls
@@ -60,7 +61,7 @@ class TestAuditPipelineServiceComplexity:
             [{"access_key": "3523...", "divergence_type": "DIVERGENCIA_DE_VALOR"}]
         )
 
-        service = AuditPipelineService(b"zip", b"sped", is_sped=True)
+        service = AuditPipelineService(archive_bytes=b"zip", fiscal_file_bytes=b"sped", is_sped=True)
         xml_tuple = ("key", "cnpj", 100, "1", "1", "2023-01-01")
         sped_tuple = ("key", 100, True, "2023-01-01")
 

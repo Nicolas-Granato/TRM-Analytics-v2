@@ -1,7 +1,10 @@
+from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
 from typing import Optional
+
+from src.parsers.encoding.encoding_resolver import EncodingResolver
 
 
 class XmlParser:
@@ -62,13 +65,14 @@ class XmlParser:
         cls,
         xml_bytes: bytes,
         xmls_batch: list,
-        cnpj_issuer: str,
+        cnpj_issuer: Optional[str],
     ) -> None:
         try:
-            root = ET.fromstring(xml_bytes)
+            root = EncodingResolver.parse_xml_root(xml_bytes)
+            if root is None:
+                return
 
             ide_node = cls._find_node(root, "ide")
-
             if ide_node is None:
                 return
 
@@ -76,7 +80,6 @@ class XmlParser:
                 return
 
             emit_node = cls._find_node(root, "emit")
-
             if emit_node is None:
                 return
 
@@ -95,7 +98,6 @@ class XmlParser:
                 return
 
             access_key = cls._extract_access_key(root)
-
             if len(access_key) != cls.ACCESS_KEY_LENGTH:
                 return
 
