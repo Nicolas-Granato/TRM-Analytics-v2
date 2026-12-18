@@ -20,14 +20,14 @@ export function FileContainer({
   const isXml = fiscalArchive === 'Xml';
 
   const title = isXml
-    ? `Pacotes de XMLs (.ZIP) [Máx. ${maxFiles}]`
+    ? `Pacotes de XMLs (.ZIP / .RAR) [Máx. ${maxFiles}]`
     : `Arquivo Fiscal (${fiscalArchive.toUpperCase()}) [Máx. ${maxFiles}]`;
 
-  const acceptFormats = isXml ? '.zip' : '.txt';
+  const acceptFormats = isXml ? '.zip,.rar' : '.txt';
 
   const processAndSetFiles = (newFiles: FileList | File[]) => {
     const fileArray = Array.from(newFiles);
-    
+
     const combinedFiles = [...selectedFiles];
     fileArray.forEach((file) => {
       if (!combinedFiles.some((f) => f.name === file.name)) {
@@ -110,7 +110,7 @@ export function FileContainer({
           <div className="trm-upload-prompt">
             <span className="trm-upload-icon">+</span>
             <p className="trm-upload-text">
-              Arraste ou clique para selecionar {isXml ? 'os pacotes .ZIP' : `o(s) arquivo(s) .TXT (${fiscalArchive.toUpperCase()})`}
+              Arraste ou clique para selecionar {isXml ? 'os pacotes .ZIP ou .RAR' : `o(s) arquivo(s) .TXT (${fiscalArchive.toUpperCase()})`}
             </p>
           </div>
         )}
